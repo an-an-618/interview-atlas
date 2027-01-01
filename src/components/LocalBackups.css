@@ -1,0 +1,14 @@
+.settings-section.local-backups {
+  flex-direction: column;
+  align-items: stretch;
+}
+.local-backups > .form-actions,
+.local-backups > .backup-history {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  margin: 0;
+}
+.local-backups > .backup-history {
+  max-height: 260px;
+  overflow-y: auto;
+}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { supportsBackup, writeBackup } from "../platform/localBackup";
 import { createDemoWorkspace } from "../data/demo";
 import { applyExtractionTask, recoverExtractionTasks } from "../domain/extractionTasks";
 import { recoverMockInterviewRuns } from "../domain/mockInterviewHarness";
@@ -65,10 +66,32 @@ export function useWorkspace(
   const saveQueue = useRef(Promise.resolve());
   const mutationQueue = useRef(Promise.resolve());
 
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const backup = async (next: Workspace) => {
+    if (repository !== indexedDbRepository || !supportsBackup()) return;
+    try {
+      await writeBackup(repository.export(next));
+      setBackupError(null);
+    } catch (e) {
+      setBackupError("数据库已保存，自动备份失败。请在设置中检查目录。" + String(e));
+    }
+  };
+
+  const save = async (next: Workspace, checkpoint = false) => {
+    if (checkpoint && repository === indexedDbRepository && supportsBackup()) {
+      const current = await repository.load();
+      if (Object.values(current).some(items => items.length)) {
+        await writeBackup(repository.export(current), true);
+      }
+    }
+    await repository.save(next);
+    await backup(next);
+  };
+
   const replaceWorkspace = (next: Workspace): Promise<void> => {
     workspaceRef.current = next;
     setWorkspace(next);
-    const operation = saveQueue.current.then(() => repository.save(next));
+    const operation = saveQueue.current.then(() => save(next));
     saveQueue.current = operation.catch((reason: unknown) => {
       setError(
         reason instanceof Error ? reason.message : "本地保存失败，请重试。",
@@ -80,11 +103,12 @@ export function useWorkspace(
   const persistBeforeCommit = async (
     next: Workspace,
     fallbackMessage = "本地保存失败，请重试。",
+    checkpoint = false,
   ): Promise<void> => {
     // Reserve the state before waiting, so background completion reads the latest edits.
     const previous = workspaceRef.current;
     workspaceRef.current = next;
-    const operation = saveQueue.current.then(() => repository.save(next));
+    const operation = saveQueue.current.then(() => save(next, checkpoint));
     saveQueue.current = operation.catch((reason: unknown) => {
       setError(
         reason instanceof Error ? reason.message : fallbackMessage,
@@ -111,6 +135,9 @@ export function useWorkspace(
         const recovered = recoverMockInterviewRuns(recoverExtractionTasks(saved));
         workspaceRef.current = recovered;
         setWorkspace(recovered);
+        if (Object.values(saved).some(items => items.length)) {
+          saveQueue.current = saveQueue.current.then(() => backup(saved));
+        }
       })
       .catch((reason: unknown) => {
         if (!active) return;
@@ -139,8 +166,8 @@ export function useWorkspace(
   return {
     workspace,
     loading,
-    error,
-    dismissError: () => setError(null),
+    error: error ?? backupError,
+    dismissError: () => { setError(null); setBackupError(null); },
     createOrganizeDraft: async (input: CreateInterviewInput) => {
       let interview!: ReturnType<typeof addInterview>["interview"];
       await transact(current => { const result = addInterview(current, input); interview = result.interview; return result.workspace; });
@@ -434,7 +461,7 @@ export function useWorkspace(
     loadDemo: () => replaceWorkspace(createDemoWorkspace()),
     clear: () => replaceWorkspace(emptyWorkspace()),
     restoreWorkspace: (next: Workspace) =>
-      persistBeforeCommit(next, "本地恢复失败，请重试。"),
+      persistBeforeCommit(next, "本地恢复失败，请重试。", true),
     exportWorkspace: () => repository.export(workspaceRef.current),
   };
 }
