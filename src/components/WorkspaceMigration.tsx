@@ -11,6 +11,8 @@ import {
   type ParsedWorkspaceExport,
 } from "../data/workspaceImport";
 import type { Workspace } from "../domain/types";
+import { supportsBackup } from "../platform/localBackup";
+import { LocalBackups } from "./LocalBackups";
 import { Modal } from "./Modal";
 
 interface WorkspaceMigrationProps {
@@ -108,6 +110,11 @@ export function WorkspaceMigration({
 
   return (
     <>
+      {supportsBackup() && <LocalBackups preview={(fileName, text) => {
+        const backup = parseWorkspaceExport(text);
+        setError(null);
+        setPreview({ fileName, fileSize: new Blob([text]).size, backup });
+      }} />}
       <section className="settings-section action-section">
         <div>
           <Download size={20} aria-hidden="true" />

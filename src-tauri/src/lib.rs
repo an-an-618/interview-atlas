@@ -1,3 +1,4 @@
+mod backup;
 mod recording;
 mod share;
 mod xfyun;
@@ -28,6 +29,10 @@ pub fn run() {
             recording::reveal_latest_recording,
             transcribe_latest_recording,
             share::save_share_image,
+            backup::write_backup,
+            backup::backup_history,
+            backup::read_backup,
+            backup::choose_backup_folder,
         ])
         .run(tauri::generate_context!())
         .expect("error while building tauri application");
